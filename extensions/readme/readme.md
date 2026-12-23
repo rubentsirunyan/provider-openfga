@@ -146,12 +146,14 @@ Good to know:
 - A `Store` takes its OpenFGA name from `spec.forProvider.name`, not from
   `metadata.name`: OpenFGA identifies a store by a ULID it assigns, which
   becomes the external name. The same goes for an `AuthorizationModel`.
-- **Every field of every resource is immutable.** OpenFGA has no update
-  operation for any of them, so changing one deletes and recreates it. A
+- **Stores, models and tuples are immutable.** OpenFGA has no update operation
+  for any of them, so apart from the model of an `AuthorizationModel` (see
+  below), changing a field deletes and recreates the object. A
   `Store` is the dangerous case, since that would take its models and tuples
   with it, so a `Store` whose name changed is reported as an error instead.
 - An `AuthorizationModel` is versioned and append-only: changing it writes a
-  new version and leaves the previous one in place, and deleting the resource
+  new version and leaves the previous one in place (this needs `Update` in
+  `managementPolicies`, which the default includes), and deleting the resource
   does not remove it from the store either, because OpenFGA cannot delete
   authorization models.
 - `AuthorizationModel` accepts the model as OpenFGA DSL in `modelDsl` or as

@@ -110,19 +110,26 @@ terraform-provider-openfga from source at the pinned tag and applies it, so
 Once an upstream release carries the fix, bump `TERRAFORM_PROVIDER_VERSION` in
 the Makefile, run `make generate` and delete the patch.
 
+A second patch there lets a model be changed. Upstream replaces the resource
+when `model_json` changes, which Upjet does not allow for a resource that is not
+being deleted ("Instance cannot be destroyed"). Patched, it writes the new
+version in place.
+
 ## Usage notes
 
 - **Everything is immutable.** OpenFGA has no update operation for stores,
   authorization models or relationship tuples, and the Terraform provider
-  marks every argument as requiring replacement. Changing a field therefore
-  deletes and recreates the object. That is harmless for a tuple, invisible
-  for a model (see below), and destructive for a store, so a `Store` whose
+  marks every argument as requiring replacement, except the model itself (see
+  below). Changing a field therefore deletes and recreates the object. That is
+  harmless for a tuple and destructive for a store, so a `Store` whose
   `spec.forProvider.name` no longer matches the name it was created with is
   reported as an error instead of being recreated. To rename a store, create
   a new one.
 - **Authorization models are versioned and append-only.** Changing `modelDsl`
   or `modelJson` writes a new version of the model and leaves the previous one
   in the store; the resource's external name then points at the new version.
+  This is an update, so it needs `Update` in `spec.managementPolicies`, which
+  the default `["*"]` includes. Without it the change is silently not applied.
   Deleting the managed resource succeeds but does not remove the model from
   the store either, since OpenFGA cannot delete authorization models. A store
   therefore accumulates model versions, which is how OpenFGA is meant to be
@@ -182,11 +189,11 @@ the model into the exact shape the Terraform provider puts in the state when
 it reads a model back, which is protojson's output *with* default values —
 `"conditions": {}`, `"module": ""` and so on — because OpenFGA fills those in.
 The minimal form a human would write reads as a difference instead, and since
-every argument requires replacement, and upjet reads a replacement plan as a
-resource that does not exist, each reconcile would write another version of
-the model. This was settled by running a real Terraform apply against an
-OpenFGA server and checking the second plan came out empty; the unit tests in
-[`config/model`](config/model) pin the shape so it stays that way.
+a changed `model_json` is written as a new version, each reconcile would write
+another version of the model. This was settled by running a real Terraform
+apply against an OpenFGA server and checking the second plan came out empty;
+the unit tests in [`config/model`](config/model) pin the shape so it stays that
+way.
 
 ### End-to-end tests
 

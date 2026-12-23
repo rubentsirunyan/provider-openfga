@@ -32,3 +32,23 @@ Checked against a real OpenFGA server with a hand-written state holding a model
 that does not exist: v0.5.1 fails the refresh with `authorization_model_not_found`,
 the patched build drops the resource from the state, which is what lets Upjet
 plan a create.
+
+## 0002-authorization-model-update-in-place.patch
+
+`openfga_authorization_model` marks `model_json` as requiring replacement, so
+changing it plans a destroy and a create. Its `Delete` does nothing, since
+OpenFGA cannot delete authorization models, but Upjet sets `prevent_destroy` on
+every resource that is not being deleted, so Terraform refuses the plan with
+"Instance cannot be destroyed" and the new model is never written.
+
+The patch drops the replacement and has `Update` write the new version, whose
+ID then becomes the external name. Changing `store_id` still requires
+replacement.
+
+Status: v0.5.2 and `main` as of 2026-12-22 still require replacement. Once an
+upstream release carries the change, bump `TERRAFORM_PROVIDER_VERSION`, run
+`make generate` and delete the patch.
+
+Checked against a real OpenFGA server with the upstream acceptance tests: the
+patch changes the action they expect for a changed model from a replacement to
+an update.

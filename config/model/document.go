@@ -15,10 +15,9 @@ import (
 // into model_json, which is also how it reads it back from OpenFGA. Matching
 // it exactly matters: the provider compares model_json semantically, so a key
 // we emit and it does not (every zero value protojson writes out, for
-// instance) reads as a difference. Since every argument of the resource
-// requires replacement, and upjet sees a replacement plan as a resource that
-// does not exist, such a difference would have each reconcile write a new
-// version of the model, forever.
+// instance) reads as a difference. Since a changed model_json is written as a
+// new version of the model, such a difference would have each reconcile write
+// another one, forever.
 //
 // This mirrors AuthorizationModelWithoutId in the Terraform provider.
 type document struct {
@@ -56,9 +55,8 @@ func (d document) MarshalJSON() ([]byte, error) {
 // in the state with what it marshals from the model it reads back, where
 // OpenFGA has filled in every unset field, so the state holds "module": "",
 // "conditions": {} and the like. Leaving them out of the configuration reads
-// as a difference, and since every argument of the resource requires
-// replacement, and upjet sees a replacement plan as a resource that does not
-// exist, each reconcile would then write another version of the model.
+// as a difference, and since a changed model_json is written as a new version,
+// each reconcile would then write another version of the model.
 // Verified against OpenFGA: with defaults emitted, a second plan is empty.
 func canonicalJSON(m *openfgav1.AuthorizationModel) (string, error) {
 	b, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(m)

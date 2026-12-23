@@ -196,7 +196,7 @@ func TestDocumentConvert(t *testing.T) {
 // TestCanonicalJSONMatchesProviderShape pins the serialisation down to the
 // shape the Terraform provider puts in the state when it reads a model back,
 // where OpenFGA has filled in every unset field. Anything else reads as a
-// difference and, because every argument of the resource requires replacement,
+// difference and, because a changed model_json is written as a new version,
 // would have each reconcile write a new version of the model. Checked against
 // a real OpenFGA server: with this exact form, a second plan is empty.
 func TestCanonicalJSONMatchesProviderShape(t *testing.T) {

@@ -1,0 +1,78 @@
+From: provider-openfga maintainers
+Subject: [PATCH] feat(authorization model): write a new version in place when the model changes
+
+OpenFGA authorization models are immutable and append-only: a change is a new
+version with its own ID, and the previous one stays in the store. The resource
+marks model_json as requiring replacement, so Terraform plans to destroy and
+recreate it, although Delete does nothing because OpenFGA cannot delete models.
+
+The destroy is only nominal, but it blocks anything that sets prevent_destroy.
+Upjet sets it on every resource that is not being deleted, so changing the
+model of a Crossplane AuthorizationModel fails the plan and writes nothing:
+
+    Error: Instance cannot be destroyed
+    Resource openfga_authorization_model.example has lifecycle.prevent_destroy
+    set, but the plan calls for this resource to be destroyed.
+
+Update now writes the new version, which is what the replacement ended up
+doing. The computed id has no plan modifier, so it is unknown in the plan of an
+update and whatever refers to it still sees it change. Moving the model to
+another store keeps requiring replacement.
+
+diff --git a/internal/provider/authorizationmodel/authorization_model_resource.go b/internal/provider/authorizationmodel/authorization_model_resource.go
+index 85197b2..bc8f807 100644
+--- a/internal/provider/authorizationmodel/authorization_model_resource.go
++++ b/internal/provider/authorizationmodel/authorization_model_resource.go
+@@ -66,9 +66,6 @@ Together with relationship tuples, the authorization model determines whether a
+ 				MarkdownDescription: "The authorization model definition in JSON format. Consider using [`openfga_authorization_model_document`](../data-sources/authorization_model_document) to set this field.",
+ 				Required:            true,
+ 				CustomType:          jsontypes.NormalizedType{},
+-				PlanModifiers: []planmodifier.String{
+-					stringplanmodifier.RequiresReplace(),
+-				},
+ 			},
+ 		},
+ 	}
+@@ -144,11 +141,24 @@ func (r *AuthorizationModelResource) Read(ctx context.Context, req resource.Read
+ }
+ 
+ func (r *AuthorizationModelResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+-	// Update is not supported and should never be called
+-	resp.Diagnostics.AddError(
+-		"Client Error",
+-		"Unable to update authorization model, update operation is not supported",
+-	)
++	// Authorization models are immutable, so an update writes a new version, which has its own ID
++	var state AuthorizationModelResourceModel
++
++	resp.Diagnostics.Append(req.Plan.Get(ctx, &state)...)
++
++	if resp.Diagnostics.HasError() {
++		return
++	}
++
++	authorizationModelModel, err := r.client.CreateAuthorizationModel(ctx, state.StoreId.ValueString(), state.AuthorizationModelModel)
++	if err != nil {
++		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to write new authorization model version, got error: %s", err))
++		return
++	}
++
++	state.AuthorizationModelModel = *authorizationModelModel
++
++	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+ }
+ 
+ func (r *AuthorizationModelResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+diff --git a/internal/provider/authorizationmodel/authorization_model_resource_test.go b/internal/provider/authorizationmodel/authorization_model_resource_test.go
+index 59ada3f..a68f6ea 100644
+--- a/internal/provider/authorizationmodel/authorization_model_resource_test.go
++++ b/internal/provider/authorizationmodel/authorization_model_resource_test.go
+@@ -71,7 +71,7 @@ func TestAccAuthorizationModelResource(t *testing.T) {
+ 					PreApply: []plancheck.PlanCheck{
+ 						plancheck.ExpectResourceAction(
+ 							"openfga_authorization_model.test",
+-							plancheck.ResourceActionDestroyBeforeCreate,
++							plancheck.ResourceActionUpdate,
+ 						),
+ 					},
+ 				},
